@@ -52,6 +52,13 @@ func init(actor, world_state) -> void:
 	_actor = actor
 	_world_state = world_state
 
+	var dynamic_actions = add_dynamic_actions()
+	for action in dynamic_actions:
+		agent.actions_node.add_child(action)
+
+## Override to dynamically add [code]GoapAction[/code] related to this goal
+func add_dynamic_actions() -> Array[GoapAction]:
+	pass
 
 ## Returns [code]true[/code] if this goal can currently be pursued.[br]
 ## Override to add dynamic conditions (e.g. world-state checks).
