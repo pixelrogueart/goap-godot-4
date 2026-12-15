@@ -28,11 +28,15 @@ var goal: GoapGoal:
 
 ## World-state changes this action produces when completed.
 ## Keys are state names, values are the target values.
-var effects: Dictionary = {}
+var effects: Dictionary = {}:
+	set(val):
+		effects.merge(val)
 
 ## World-state conditions that must be satisfied before this action can run.
 ## Keys are state names, values are the required values.
-var preconditions: Dictionary = {}
+var preconditions: Dictionary = {}:
+	set(val):
+		preconditions.merge(val)
 
 ## Planning cost — lower values make the planner prefer this action.
 @export var cost: int = 1
@@ -107,3 +111,9 @@ func get_state(value, default):
 ## Convenience wrapper for [method GoapWorldState.set_state].
 func set_state(key, value):
 	return _world_state.set_state(key, value)
+## 
+func add_effects(add_effects: Dictionary[String, Variant]) -> void:
+	effects = add_effects
+
+func add_preconditions(add_preconditions: Dictionary[String, Variant]) -> void:
+	precondictions = add_preconditions
