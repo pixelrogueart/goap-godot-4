@@ -126,6 +126,10 @@ func init(actor):
 			continue
 		_goals.push_back(child)
 		child.agent = self
+
+	for goal in _goals:
+		goal.init(_actor, _world_state)
+
 	for child in actions_node.get_children():
 		if not child is GoapAction:
 			continue
@@ -133,9 +137,6 @@ func init(actor):
 		child.agent = self
 	_action_planner = GoapActionPlanner.new()
 	_action_planner.set_actions(actions)
-
-	for goal in _goals:
-		goal.init(_actor, _world_state)
 
 	for action in actions:
 		action.init(_actor, _world_state)
