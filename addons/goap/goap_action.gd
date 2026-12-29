@@ -10,7 +10,8 @@
 ## 1. [method enter] — called once when the agent starts this action.[br]
 ## 2. [method perform] — called every frame; return [code]true[/code] when done.[br]
 ## 3. [method exit] — called once after [method perform] returns [code]true[/code],
-##    or when the action is interrupted by a goal change.
+##    or when the action is interrupted by a goal change or by
+##    [method GoapAgent.interrupt].
 @icon("res://addons/goap/icons/goap_action.svg")
 class_name GoapAction
 extends Node
@@ -92,7 +93,7 @@ func enter() -> void:
 
 
 ## Called once when this action finishes or is interrupted.
-## Override to clean up resources.
+## Override to clean up resources. [member goal] is still set while this runs.
 func exit() -> void:
 	pass
 
