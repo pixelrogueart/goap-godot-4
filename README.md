@@ -141,6 +141,28 @@ _world_state.set_state(StateKeys.IS_HUNGRY, true)
 var hungry = _world_state.get_state(StateKeys.IS_HUNGRY, false)
 ```
 
+### 7. Interrupting a Plan
+
+A running action is interrupted in two ways. In both cases its `exit()` is called, and `goal` is still set while it runs, so cleanup code does not need a null check.
+
+**Goal change.** The agent re-evaluates goals every tick. When a higher-priority goal becomes valid, or the active goal's `is_valid()` turns `false`, the current action exits and the agent plans for the new goal. Most interruptions should be modelled this way: flip a world-state key and let a goal react to it.
+
+```gdscript
+# e.g. in the NPC script when it takes damage
+_agent.get_world_state().set_state(StateKeys.IS_THREATENED, true)
+# FleeGoal.is_valid() reads IS_THREATENED and has a higher priority,
+# so it takes over on the next tick.
+```
+
+**`GoapAgent.interrupt()`.** Drops the current plan without changing goals. The running action exits, then the goal exits, and on the next `process()` the agent picks the best goal again and builds a fresh plan from the current world state. Use it when the plan itself is stale, for example the target of the current action was destroyed. An interrupted action does not apply its effects.
+
+```gdscript
+func _on_target_destroyed() -> void:
+    $GoapAgent.interrupt()
+```
+
+It is safe to call from inside an action's or goal's `perform()`.
+
 ---
 
 ## How the Planner Works
@@ -170,9 +192,7 @@ When `debug_enabled` is `true` on a `GoapAgent`, runtime data is sent to the edi
 
 ### Multi-Agent
 
-If multiple agents exist in the scene, use the **Agent** dropdown at the top of the GOAP tab to switch between them. Each agent's state is cached, so switching is instant. 
-
-*Note: May need to change the GoapAgent's node name in order to see multiple agents.*
+If multiple agents exist in the scene, use the **Agent** dropdown at the top of the GOAP tab to switch between them. Each agent's state is cached, so switching is instant. Agents with similar paths are disambiguated automatically, and when running multiple game instances at once each instance's agents are listed separately with an instance prefix (for example `[1] Customer/GoapAgent`).
 
 ---
 

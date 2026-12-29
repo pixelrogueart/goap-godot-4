@@ -60,16 +60,13 @@ func process(delta):
 		plan_changed.emit([])
 		goal_changed.emit(goal)
 	if _current_goal and !_current_goal.is_valid():
+		_exit_running_action()
 		if _current_goal.has_method("exit"):
 			_current_goal.exit()
 		_current_goal = null
 	if _current_goal == null or goal != _current_goal:
 		if _actor:
-			if _current_plan.size() > 0 and _current_plan_step < _current_plan.size() - 1:
-				var running = _current_plan[_current_plan_step]
-				if running is GoapAction and running.get_meta("_entered", false):
-					running.exit()
-					running.set_meta("_entered", false)
+			_exit_running_action()
 			if _current_goal and _current_goal != goal and _current_goal.has_method("exit"):
 				_current_goal.exit()
 			
@@ -111,6 +108,39 @@ func process(delta):
 				_finished_last_plan = true
 	else:
 		_follow_plan(_current_plan, delta)
+
+
+## Drops the current plan so the agent picks a goal and plans again on the
+## next [method process] call.[br]
+## The running action gets [method GoapAction.exit] first, then the active goal
+## gets [method GoapGoal.exit], so [member GoapAction.goal] is still valid
+## inside the action's [code]exit()[/code]. Does nothing if no goal is active.[br]
+## Safe to call from inside [method GoapAction.perform] or
+## [method GoapGoal.perform].
+func interrupt() -> void:
+	if _current_goal == null:
+		return
+	_exit_running_action()
+	if _current_goal.has_method("exit"):
+		_current_goal.exit()
+	_current_goal = null
+	_current_plan = []
+	_current_plan_step = 0
+	_finished_last_plan = false
+	plan_changed.emit([])
+	goal_changed.emit(null)
+
+
+## Calls exit() on the action that is mid-run, if any. The last plan entry is
+## the goal itself, so only earlier steps count.
+func _exit_running_action() -> void:
+	if _current_plan.size() == 0 or _current_plan_step >= _current_plan.size() - 1:
+		return
+	var running = _current_plan[_current_plan_step]
+	if running is GoapAction and running.get_meta("_entered", false):
+		running.set_meta("_entered", false)
+		running.exit()
+		action_changed.emit(null)
 
 
 ## Initialises the agent with the owning [param actor] node.[br]
@@ -166,7 +196,9 @@ func _follow_plan(plan, delta):
 
 	if _current_goal and _current_goal.has_method("perform"):
 		_current_goal.perform(delta)
-
+		if _current_goal == null:
+			# interrupt() was called from the goal's perform().
+			return
 
 	if _current_plan_step < plan.size() - 1:
 		var current_action = plan[_current_plan_step]
@@ -177,6 +209,9 @@ func _follow_plan(plan, delta):
 			current_action.set_meta("_entered", true)
 	
 		var is_step_complete = current_action.perform(delta)
+		if not current_action.get_meta("_entered", false):
+			# interrupt() was called from perform(); the action already exited.
+			return
 		if is_step_complete:
 			previous_action = current_action
 			if current_action.has_method("exit"):
