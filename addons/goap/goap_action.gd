@@ -111,9 +111,13 @@ func get_state(value, default):
 ## Convenience wrapper for [method GoapWorldState.set_state].
 func set_state(key, value):
 	return _world_state.set_state(key, value)
-## 
-func add_effects(add_effects: Dictionary[String, Variant]) -> void:
-	effects = add_effects
 
-func add_preconditions(add_preconditions: Dictionary[String, Variant]) -> void:
-	precondictions = add_preconditions
+
+## Merges [param new_effects] into [member effects].
+func add_effects(new_effects: Dictionary) -> void:
+	effects = new_effects
+
+
+## Merges [param new_preconditions] into [member preconditions].
+func add_preconditions(new_preconditions: Dictionary) -> void:
+	preconditions = new_preconditions

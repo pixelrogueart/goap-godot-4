@@ -56,9 +56,13 @@ func init(actor, world_state) -> void:
 	for action in dynamic_actions:
 		agent.actions_node.add_child(action)
 
-## Override to dynamically add [code]GoapAction[/code] related to this goal
+
+## Override to return extra [GoapAction]s this goal needs. They are added to
+## the agent's actions node during [method init], before the planner collects
+## its actions.
 func add_dynamic_actions() -> Array[GoapAction]:
-	pass
+	return []
+
 
 ## Returns [code]true[/code] if this goal can currently be pursued.[br]
 ## Override to add dynamic conditions (e.g. world-state checks).
