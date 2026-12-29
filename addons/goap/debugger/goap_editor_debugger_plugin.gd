@@ -3,6 +3,8 @@
 ## Registers as an [EditorDebuggerPlugin] and captures messages prefixed with
 ## [code]goap_debug:[/code]. Supports multiple agents via an [OptionButton]
 ## selector — each agent's state is cached independently so switching is instant.
+## Agents are keyed by debug session and node path, so identical scenes running
+## in parallel game instances stay separate.
 @tool
 extends EditorDebuggerPlugin
 
@@ -12,7 +14,7 @@ var _panel: Control
 var _explorer: Control
 var _agent_selector: OptionButton
 var _agents: Dictionary = {}
-var _selected_agent_id := ""
+var _selected_agent_key := ""
 
 func bind_bottom_panel(bottom_panel) -> void:
 	_panel = bottom_panel.debug_panel
@@ -23,37 +25,38 @@ func bind_bottom_panel(bottom_panel) -> void:
 func _has_capture(prefix: String) -> bool:
 	return prefix == MSG_PREFIX
 
-func _capture(message: String, data: Array, _session_id: int) -> bool:
+func _capture(message: String, data: Array, session_id: int) -> bool:
 	if data.size() < 1:
 		return false
 
-	var agent_id := str(data[0])
+	var agent_path := str(data[0])
+	var agent_key := _make_agent_key(session_id, agent_path)
 	var payload := data.slice(1)
 	var msg_type = message.replace(MSG_PREFIX + ":", "")
 
 	if msg_type == "registry":
-		_register_agent(agent_id, payload)
+		_register_agent(agent_key, session_id, agent_path, payload)
 		return true
 
 	if msg_type == "select":
-		if _agents.has(agent_id):
-			_select_agent(agent_id)
+		if _agents.has(agent_key):
+			_select_agent(agent_key)
 			_refresh_agent_list()
 		return true
 
 	if msg_type == "unselect":
-		if agent_id == _selected_agent_id:
-			_selected_agent_id = ""
+		if agent_key == _selected_agent_key:
+			_selected_agent_key = ""
 			if _panel and _panel.has_method("clear"):
 				_panel.clear()
 			if _agent_selector:
 				_agent_selector.select(-1)
 		return true
 
-	if not _agents.has(agent_id):
+	if not _agents.has(agent_key):
 		return false
 
-	var agent_data: Dictionary = _agents[agent_id]
+	var agent_data: Dictionary = _agents[agent_key]
 
 	match msg_type:
 		"goal":
@@ -72,15 +75,20 @@ func _capture(message: String, data: Array, _session_id: int) -> bool:
 		_:
 			return false
 
-	if _panel and agent_id == _selected_agent_id:
+	if _panel and agent_key == _selected_agent_key:
 		_push_to_panel(agent_data, msg_type)
 
 	return true
 
 
-func _register_agent(agent_id: String, payload: Array):
-	_agents[agent_id] = {
-		"id": agent_id,
+func _make_agent_key(session_id: int, agent_path: String) -> String:
+	return "%d|%s" % [session_id, agent_path]
+
+
+func _register_agent(agent_key: String, session_id: int, agent_path: String, payload: Array):
+	_agents[agent_key] = {
+		"session_id": session_id,
+		"path": agent_path,
 		"goals": payload[0],
 		"actions": payload[1],
 		"goal_name": "",
@@ -93,36 +101,78 @@ func _register_agent(agent_id: String, payload: Array):
 		"world_state": {},
 	}
 	_refresh_agent_list()
-	if _selected_agent_id == "":
-		_select_agent(agent_id)
+	if _selected_agent_key == "":
+		_select_agent(agent_key)
 
 
 func _refresh_agent_list():
 	if not _agent_selector:
 		return
 	_agent_selector.clear()
+	var labels := _build_agent_labels()
 	var idx := 0
-	for id in _agents:
-		var label = _get_agent_display_name(id)
-		_agent_selector.add_item(label, idx)
-		_agent_selector.set_item_metadata(idx, id)
-		if id == _selected_agent_id:
+	for key in _agents:
+		_agent_selector.add_item(labels[key], idx)
+		_agent_selector.set_item_metadata(idx, key)
+		if key == _selected_agent_key:
 			_agent_selector.select(idx)
 		idx += 1
 
 
-func _get_agent_display_name(agent_id: String) -> String:
-	var parts = agent_id.split("/")
-	if parts.size() >= 2:
-		return parts[-2] + "/" + parts[-1]
-	return agent_id
+## Builds a unique dropdown label per agent: the shortest path suffix that
+## distinguishes it from the others, prefixed with the instance number when
+## more than one game instance is being debugged at once.
+func _build_agent_labels() -> Dictionary:
+	var sessions := {}
+	for key in _agents:
+		sessions[_agents[key].session_id] = true
+
+	var depths := {}
+	var labels := {}
+	for key in _agents:
+		depths[key] = 2
+		labels[key] = _path_suffix(_agents[key].path, 2)
+
+	var changed := true
+	while changed:
+		changed = false
+		# Only labels within the same session can clash; the instance prefix
+		# already separates sessions.
+		var counts := {}
+		for key in labels:
+			var scoped := [_agents[key].session_id, labels[key]]
+			counts[scoped] = counts.get(scoped, 0) + 1
+		for key in labels:
+			if counts[[_agents[key].session_id, labels[key]]] < 2:
+				continue
+			var parts := _path_parts(_agents[key].path)
+			if depths[key] < parts.size():
+				depths[key] += 1
+				labels[key] = _path_suffix(_agents[key].path, depths[key])
+				changed = true
+
+	if sessions.size() > 1:
+		for key in labels:
+			labels[key] = "[%d] %s" % [_agents[key].session_id + 1, labels[key]]
+	return labels
 
 
-func _select_agent(agent_id: String):
-	_selected_agent_id = agent_id
-	if not _agents.has(agent_id):
+func _path_parts(agent_path: String) -> PackedStringArray:
+	return agent_path.split("/", false)
+
+
+func _path_suffix(agent_path: String, segments: int) -> String:
+	var parts := _path_parts(agent_path)
+	if parts.size() <= segments:
+		return "/".join(parts)
+	return "/".join(parts.slice(parts.size() - segments))
+
+
+func _select_agent(agent_key: String):
+	_selected_agent_key = agent_key
+	if not _agents.has(agent_key):
 		return
-	var agent_data = _agents[agent_id]
+	var agent_data = _agents[agent_key]
 
 	if _panel and _panel.has_method("clear"):
 		_panel.clear()
@@ -154,22 +204,32 @@ func _push_to_panel(agent_data: Dictionary, msg_type: String):
 
 
 func _on_agent_selected(idx: int):
-	var agent_id = _agent_selector.get_item_metadata(idx)
-	_select_agent(agent_id)
+	var agent_key = _agent_selector.get_item_metadata(idx)
+	_select_agent(agent_key)
 
 
 func _setup_session(session_id: int) -> void:
 	# _setup_session fires once per debugger session tab, which the editor
 	# reuses across game runs, so clearing must happen on every session start.
 	var session := get_session(session_id)
-	session.started.connect(_on_session_started)
-	_on_session_started()
+	session.started.connect(_on_session_started.bind(session_id))
+	_on_session_started(session_id)
 
 
-func _on_session_started() -> void:
-	_agents.clear()
-	_selected_agent_id = ""
-	if _panel and _panel.has_method("clear"):
-		_panel.clear()
-	if _agent_selector:
-		_agent_selector.clear()
+## Drops cached agents for the session that just (re)started. Agents from
+## other sessions are kept: with multiple game instances running, each
+## instance starts and stops independently.
+func _on_session_started(session_id: int) -> void:
+	var stale := []
+	for key in _agents:
+		if _agents[key].session_id == session_id:
+			stale.append(key)
+	for key in stale:
+		_agents.erase(key)
+	if _selected_agent_key != "" and not _agents.has(_selected_agent_key):
+		_selected_agent_key = ""
+		if _panel and _panel.has_method("clear"):
+			_panel.clear()
+		if not _agents.is_empty():
+			_select_agent(_agents.keys()[0])
+	_refresh_agent_list()
